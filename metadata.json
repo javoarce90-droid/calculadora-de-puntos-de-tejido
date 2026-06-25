@@ -1,0 +1,6 @@
+{
+  "name": "Calculadora de Puntos de Tejido",
+  "description": "Una calculadora de puntos y contador de vueltas interactiva, con diseño cálido de lana, botones grandes y lectura fácil para tejedores de todas las edades.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,52 @@
+@import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Quicksand", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Lora", ui-serif, Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  
+  --color-art-bg: #FDFBF7;
+  --color-art-text: #4A443F;
+  --color-art-header: #F7F1E9;
+  --color-art-border: #EAE0D5;
+  --color-art-wool: #A67C52;
+  --color-art-tag: #7D6B5D;
+  --color-art-neutral: #D5C7B8;
+}
+
+/* Custom styling for a warm woolly atmosphere */
+body {
+  background-color: #FDFBF7;
+  color: #4A443F;
+  font-family: var(--font-sans);
+}
+
+/* Background grid pattern */
+.knitting-pattern {
+  background-image: radial-gradient(#D5C7B8 1.2px, transparent 1.2px);
+  background-size: 24px 24px;
+}
+
+/* Custom button tap pulse */
+.btn-tap-effect:active {
+  transform: scale(0.95);
+  transition: transform 0.05s ease;
+}
+
+/* Webkit scrollbar customized for warm theme */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #FDFBF7;
+}
+::-webkit-scrollbar-thumb {
+  background: #EAE0D5;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #D5C7B8;
+}
+
