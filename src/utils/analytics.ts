@@ -56,20 +56,22 @@ export function initGoogleAnalytics() {
     script.src = `https://www.googletagmanager.com/gtag/js?id=${measurementId}`;
     document.head.appendChild(script);
 
-    // 2. Initialize the global dataLayer
+    // 2. Initialize the global dataLayer (snippet canónico de Google: se
+    // empuja el objeto `arguments`, NO un array — gtag.js lo necesita así).
     (window as any).dataLayer = (window as any).dataLayer || [];
-    function gtag(...args: any[]) {
-      (window as any).dataLayer.push(args);
+    function gtag() {
+      (window as any).dataLayer.push(arguments);
     }
     (window as any).gtag = gtag;
-    
-    gtag('js', new Date());
-    gtag('config', measurementId, {
+
+    (gtag as any)('js', new Date());
+    (gtag as any)('config', measurementId, {
       send_page_view: true,
-      cookie_flags: 'SameSite=None;Secure'
+      // debug_mode permite ver los hits al instante en GA → Admin → DebugView.
+      debug_mode: true,
     });
-    
-    console.log(`📊 GA4 inicializado con éxito para el ID: ${measurementId}`);
+
+    console.log(`📊 GA4 inicializado para el ID: ${measurementId}`);
   } catch (err) {
     console.error('Error inicializando Google Analytics:', err);
   }
