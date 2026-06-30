@@ -67,8 +67,6 @@ export function initGoogleAnalytics() {
     (gtag as any)('js', new Date());
     (gtag as any)('config', measurementId, {
       send_page_view: true,
-      // debug_mode permite ver los hits al instante en GA → Admin → DebugView.
-      debug_mode: true,
     });
 
     console.log(`📊 GA4 inicializado para el ID: ${measurementId}`);
