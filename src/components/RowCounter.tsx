@@ -4,6 +4,7 @@ import { Plus, Minus, RotateCcw, Save, Trash2, CheckCircle2, ChevronRight, PenTo
 import { motion, AnimatePresence } from 'motion/react';
 import { playClickSound, playSuccessChime } from './AudioFeedback';
 import InteractiveYarnBlueprint from './InteractiveYarnBlueprint';
+import NumberField from './NumberField';
 
 // @ts-ignore
 import castOnImage from '../assets/images/cast_on_guide_1781096249444.png';
@@ -330,22 +331,26 @@ export default function RowCounter({
                           <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-xs font-semibold text-[#7D6B5D] mb-1">Vueltas meta</label>
-                      <input
-                        type="number"
+                      <NumberField
                         value={newProjGoal}
-                        onChange={(e) => setNewProjGoal(Math.max(1, parseInt(e.target.value) || 0))}
-                        className="w-full text-sm p-2 rounded-lg bg-white border border-[#D5C7B8] focus:outline-hidden text-[#4A443F]"
-                        min="1"
+                        onChange={setNewProjGoal}
+                        min={1}
+                        max={5000}
+                        suffix="vtas"
+                        ariaLabel="vueltas meta"
+                        showSteppers={false}
                       />
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-[#7D6B5D] mb-1">Puntos estimados</label>
-                      <input
-                        type="number"
+                      <NumberField
                         value={newProjStitches}
-                        onChange={(e) => setNewProjStitches(Math.max(1, parseInt(e.target.value) || 0))}
-                        className="w-full text-sm p-2 rounded-lg bg-white border border-[#D5C7B8] focus:outline-hidden text-[#4A443F]"
-                        min="1"
+                        onChange={setNewProjStitches}
+                        min={1}
+                        max={1000}
+                        suffix="pts"
+                        ariaLabel="puntos estimados"
+                        showSteppers={false}
                       />
                     </div>
                   </div>

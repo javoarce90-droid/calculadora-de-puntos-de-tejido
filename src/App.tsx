@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { Project, TabType, Gauge } from './types';
+import { Project, TabType, Gauge, Muestra } from './types';
 import StitchCalculator from './components/StitchCalculator';
 import RowCounter from './components/RowCounter';
 import KnitTutorial from './components/KnitTutorial';
@@ -12,10 +12,13 @@ import { Ruler, Sparkles, Volume2, VolumeX, Heart, BookOpen, Compass, RotateCcw,
 import { motion, AnimatePresence } from 'motion/react';
 import { playClickSound, playSuccessChime } from './components/AudioFeedback';
 import { initGoogleAnalytics, logNewVisit, trackEvent, getLocalTelemetry } from './utils/analytics';
+import { newMuestraId, defaultMuestraName } from './utils/muestra';
 
 export default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [muestras, setMuestras] = useState<Muestra[]>([]);
+  const [activeMuestraId, setActiveMuestraId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabType>('calculator');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [isComingFromCalculator, setIsComingFromCalculator] = useState(false);
@@ -69,6 +72,20 @@ export default function App() {
         setSoundEnabled(savedSound === 'true');
       }
 
+      // Muestras de tensión reutilizables (independientes de los proyectos)
+      const savedMuestras = localStorage.getItem('teje_muestras');
+      const savedActiveMuestra = localStorage.getItem('teje_active_muestra_id');
+      if (savedMuestras) {
+        const parsed: Muestra[] = JSON.parse(savedMuestras);
+        setMuestras(parsed);
+        // Asegurar que la muestra activa exista; si no, usar la primera.
+        if (savedActiveMuestra && parsed.some(m => m.id === savedActiveMuestra)) {
+          setActiveMuestraId(savedActiveMuestra);
+        } else if (parsed.length > 0) {
+          setActiveMuestraId(parsed[0].id);
+        }
+      }
+
       // Initialize analytics and record the traffic session
       initGoogleAnalytics();
       logNewVisit();
@@ -83,6 +100,58 @@ export default function App() {
     try {
       localStorage.setItem('teje_projects', JSON.stringify(updatedList));
     } catch (e) {}
+  };
+
+  // ---- Muestras (tensión reutilizable) ----
+  const saveMuestrasToStorage = (list: Muestra[]) => {
+    setMuestras(list);
+    try {
+      localStorage.setItem('teje_muestras', JSON.stringify(list));
+    } catch (e) {}
+  };
+
+  const persistActiveMuestra = (id: string | null) => {
+    setActiveMuestraId(id);
+    try {
+      if (id) localStorage.setItem('teje_active_muestra_id', id);
+      else localStorage.removeItem('teje_active_muestra_id');
+    } catch (e) {}
+  };
+
+  const handleSelectMuestra = (id: string) => {
+    if (soundEnabled) playClickSound();
+    persistActiveMuestra(id);
+  };
+
+  const handleCreateMuestra = (data: Omit<Muestra, 'id' | 'createdAt'>) => {
+    const nueva: Muestra = {
+      ...data,
+      name: data.name?.trim() || defaultMuestraName(data.needle, data.yarn),
+      id: newMuestraId(),
+      createdAt: Date.now(),
+    };
+    saveMuestrasToStorage([nueva, ...muestras]);
+    persistActiveMuestra(nueva.id);
+    trackEvent('muestra_creada', { needle: nueva.needle, yarn: nueva.yarn });
+    return nueva;
+  };
+
+  const handleUpdateMuestra = (updated: Muestra) => {
+    const list = muestras.map(m =>
+      m.id === updated.id ? { ...updated, updatedAt: Date.now() } : m
+    );
+    saveMuestrasToStorage(list);
+    trackEvent('muestra_editada', { id: updated.id });
+  };
+
+  const handleDeleteMuestra = (id: string) => {
+    if (soundEnabled) playClickSound();
+    const list = muestras.filter(m => m.id !== id);
+    saveMuestrasToStorage(list);
+    if (activeMuestraId === id) {
+      persistActiveMuestra(list.length > 0 ? list[0].id : null);
+    }
+    trackEvent('muestra_eliminada', { id });
   };
 
   const handleSelectProject = (id: string) => {
@@ -348,7 +417,15 @@ export default function App() {
               transition={{ duration: 0.2 }}
             >
               {activeTab === 'calculator' && (
-                <StitchCalculator onSendToCounter={handleSendToCounter} />
+                <StitchCalculator
+                  onSendToCounter={handleSendToCounter}
+                  muestras={muestras}
+                  activeMuestraId={activeMuestraId}
+                  onSelectMuestra={handleSelectMuestra}
+                  onCreateMuestra={handleCreateMuestra}
+                  onUpdateMuestra={handleUpdateMuestra}
+                  onDeleteMuestra={handleDeleteMuestra}
+                />
               )}
 
               {activeTab === 'counter' && (

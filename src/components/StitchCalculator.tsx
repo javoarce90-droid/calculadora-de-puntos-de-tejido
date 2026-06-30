@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Gauge, Project } from '../types';
+import { Gauge, Project, Muestra } from '../types';
 import InteractiveYarnBlueprint from './InteractiveYarnBlueprint';
-import { Ruler, Info, Plus, Minus, ArrowRight, CheckCircle2, ChevronRight, Activity, Sparkles, Loader2 } from 'lucide-react';
+import { Ruler, Plus, CheckCircle2, ChevronRight, Pencil, Layers, Trash2 } from 'lucide-react';
 import { playSuccessChime, playClickSound } from './AudioFeedback';
 import { motion, AnimatePresence } from 'motion/react';
+import NumberField from './NumberField';
+import MuestraForm, { MuestraFormData } from './MuestraForm';
+import { muestraSummary } from '../utils/muestra';
 
 // @ts-ignore
 import castOnImage from '../assets/images/cast_on_guide_1781096249444.png';
@@ -20,6 +23,12 @@ interface StitchCalculatorProps {
     targetWidth: number,
     targetHeight: number
   ) => void;
+  muestras: Muestra[];
+  activeMuestraId: string | null;
+  onSelectMuestra: (id: string) => void;
+  onCreateMuestra: (data: Omit<Muestra, 'id' | 'createdAt'>) => Muestra;
+  onUpdateMuestra: (muestra: Muestra) => void;
+  onDeleteMuestra: (id: string) => void;
 }
 
 // Preset designs for simple selector buttons
@@ -40,13 +49,37 @@ const PRESETS: Preset[] = [
   { id: 'custom', name: 'Medidas propias', genericName: 'Medidas propias', icon: '📏', defaultWidth: 30, defaultHeight: 40 },
 ];
 
-export default function StitchCalculator({ onSendToCounter }: StitchCalculatorProps) {
-  // Gauge (Muestra) state: stitches/rows in 10x10 cm
-  const [gaugeStitches, setGaugeStitches] = useState(20);
-  const [gaugeRows, setGaugeRows] = useState(28);
+export default function StitchCalculator({
+  onSendToCounter,
+  muestras,
+  activeMuestraId,
+  onSelectMuestra,
+  onCreateMuestra,
+  onUpdateMuestra,
+  onDeleteMuestra,
+}: StitchCalculatorProps) {
+  // Muestra activa: de ella salen los puntos/vueltas del cálculo.
+  const activeMuestra = muestras.find(m => m.id === activeMuestraId) ?? null;
+  const gaugeStitches = activeMuestra?.stitches ?? 20;
+  const gaugeRows = activeMuestra?.rows ?? 28;
 
-  // Toggle instructions helper
-  const [showInstructions, setShowInstructions] = useState(false);
+  // Estado del "hub" de muestra: formulario y panel de gestión.
+  const [muestraForm, setMuestraForm] = useState<{ open: boolean; editing: Muestra | null }>({ open: false, editing: null });
+  const [showMuestrasPanel, setShowMuestrasPanel] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const openNewMuestra = () => { setMuestraForm({ open: true, editing: null }); setShowMuestrasPanel(false); };
+  const openEditMuestra = (m: Muestra) => { setMuestraForm({ open: true, editing: m }); };
+  const closeMuestraForm = () => setMuestraForm({ open: false, editing: null });
+
+  const handleSaveMuestra = (data: MuestraFormData) => {
+    if (muestraForm.editing) {
+      onUpdateMuestra({ ...muestraForm.editing, ...data });
+    } else {
+      onCreateMuestra(data);
+    }
+    closeMuestraForm();
+  };
 
   // Desired Project Dimensions state
   const [targetWidth, setTargetWidth] = useState(20);
@@ -175,8 +208,16 @@ export default function StitchCalculator({ onSendToCounter }: StitchCalculatorPr
       const data = await res.json();
       
       if (data.projectName) setProjectTitle(data.projectName);
-      if (data.gaugeStitches) setGaugeStitches(Number(data.gaugeStitches) || 20);
-      if (data.gaugeRows) setGaugeRows(Number(data.gaugeRows) || 28);
+      // Si la IA propone una tensión, se guarda como muestra reutilizable y queda activa.
+      if (data.gaugeStitches && data.gaugeRows) {
+        onCreateMuestra({
+          name: '',
+          needle: data.recommendedNeedles || '',
+          yarn: data.recommendedYarn || '',
+          stitches: Number(data.gaugeStitches) || 20,
+          rows: Number(data.gaugeRows) || 28,
+        });
+      }
       if (data.targetWidth) setTargetWidth(Number(data.targetWidth) || 30);
       if (data.targetHeight) setTargetHeight(Number(data.targetHeight) || 40);
       
@@ -225,23 +266,6 @@ export default function StitchCalculator({ onSendToCounter }: StitchCalculatorPr
       }
     }
   }, [selectedPreset, calculationMode]);
-
-  // Adjust inputs with safe step counters (helps elders avoid keypad popping up)
-  const adjustGaugeStitches = (amount: number) => {
-    setGaugeStitches(prev => Math.max(5, Math.min(60, prev + amount)));
-  };
-
-  const adjustGaugeRows = (amount: number) => {
-    setGaugeRows(prev => Math.max(5, Math.min(80, prev + amount)));
-  };
-
-  const adjustWidth = (amount: number) => {
-    setTargetWidth(prev => Math.max(1, Math.min(400, prev + amount)));
-  };
-
-  const adjustHeight = (amount: number) => {
-    setTargetHeight(prev => Math.max(1, Math.min(1000, prev + amount)));
-  };
 
   // Handle Preset selection
   const handleSelectPreset = (preset: Preset) => {
@@ -300,169 +324,246 @@ export default function StitchCalculator({ onSendToCounter }: StitchCalculatorPr
       
       {/* MANUAL TRADITIONAL INPUT MODE */}
       <div className="space-y-6">
-          {/* SECTION 1: Tu Muestra de Tensión */}
+          {/* SECTION 1: Tu muestra (hub reutilizable) */}
           <div className="bg-white p-4 md:p-6 rounded-[24px] shadow-[0_10px_30px_rgba(166,124,82,0.03)] border border-[#EAE0D5] space-y-4">
-            
+
             <div>
               <div className="mb-1.5">
-                <span className="inline-block px-2.5 py-0.5 bg-[#EAE0D5] rounded-full text-[10px] font-bold text-[#7D6B5D]">
+                <span className="inline-block px-2.5 py-0.5 bg-[#EAE0D5] rounded-full text-[11px] font-bold text-[#7D6B5D]">
                   Paso 1: tu muestra
                 </span>
               </div>
               <h3 className="font-serif font-bold text-xl md:text-2xl text-[#4A443F]">
                 Tu muestra de tensión
               </h3>
-              <p className="text-xs md:text-sm text-[#7D6B5D] leading-relaxed">
-                Teje un <strong>cuadradito de prueba</strong> con tu lana y aguja elegida. Cuenta cuántos <strong>puntos entran a lo ancho</strong> y cuántas <strong>vueltas a lo alto</strong> en 10 centímetros.
+              <p className="text-sm text-[#6B5C4F] leading-relaxed">
+                {muestras.length === 0
+                  ? 'La muestra se calcula una sola vez por aguja y tipo de lana. Después la reutilizás en cada proyecto.'
+                  : 'Elegí la muestra con la que vas a tejer. La guardás una vez y la reutilizás siempre.'}
               </p>
-              
-              {/* Expandable How to Measure */}
-              <div className="mt-2.5">
+            </div>
+
+            {muestraForm.open ? (
+              /* Estado: formulario de crear/editar */
+              <MuestraForm
+                initial={muestraForm.editing}
+                onSave={handleSaveMuestra}
+                onCancel={closeMuestraForm}
+                showCancel={muestras.length > 0}
+              />
+            ) : muestras.length === 0 ? (
+              /* Estado: primera vez */
+              <div className="rounded-2xl border-2 border-dashed border-[#D5C7B8] bg-[#FDFBF7] p-6 text-center space-y-3">
+                <div className="w-14 h-14 mx-auto rounded-2xl bg-[#F7F1E9] border border-[#EAE0D5] flex items-center justify-center">
+                  <Ruler className="w-7 h-7 text-[#A67C52]" />
+                </div>
+                <div className="space-y-1">
+                  <p className="font-serif font-bold text-lg text-[#4A443F]">Todavía no tenés ninguna muestra</p>
+                  <p className="text-sm text-[#6B5C4F] leading-relaxed max-w-md mx-auto">
+                    Creá tu primera muestra con tu aguja y tu lana. Es rápido y solo se hace una vez.
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setShowInstructions(!showInstructions)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#F7F1E9] hover:bg-[#EAE0D5] text-[#A67C52] text-[11px] font-bold border border-[#EAE0D5] transition-all cursor-pointer select-none"
+                  onClick={openNewMuestra}
+                  className="inline-flex items-center gap-1.5 py-3 px-5 rounded-xl bg-[#A67C52] hover:bg-[#8D653E] text-white font-bold text-sm transition-all shadow-xs cursor-pointer"
                 >
-                  <Info className="w-3.5 h-3.5" />
-                  <span>{showInstructions ? "Ocultar guía de medición ▲" : "💡 ¿Cómo medir correctamente tu muestra? ▼"}</span>
+                  <Plus className="w-4 h-4" />
+                  <span>Crear mi muestra</span>
                 </button>
-                
-                {showInstructions && (
-                  <div className="mt-2.5 p-3.5 rounded-xl bg-[#FDFBF7] border border-[#EAE0D5] text-[11px] text-[#7D6B5D] space-y-1.5 leading-relaxed font-sans">
-                    <p className="font-bold text-[#4A443F]">Guía fácil para medir tu muestra:</p>
-                    <ol className="list-decimal list-inside space-y-1">
-                      <li>Teje un cuadrado con tu lana de unos <strong>12 cm x 12 cm</strong>.</li>
-                      <li>Apóyalo plano sobre una mesa, lavado y seco, sin estirarlo.</li>
-                      <li>Con tu cinta métrica, mide exactamente una sección de <strong>10 cm</strong>.</li>
-                      <li>Cuenta cuántos puntos entran en esos 10 cm a lo ancho, y cuántas vueltas a lo alto.</li>
-                      <li>Anótalos y cárgalos abajo en el Paso 1.</li>
-                    </ol>
-                  </div>
-                )}
               </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {/* Stitches Selector in 10 cm */}
-              <div className="bg-[#FDFBF7] p-3 rounded-xl border border-[#EAE0D5]">
-                <div className="flex justify-between items-center mb-1">
-                  <span className="text-xs font-bold text-[#4A443F]">
-                    ¿Cuántos <strong className="text-[#A67C52]">puntos</strong> entran?
-                  </span>
-                  <span className="text-[10px] text-[#7D6B5D] font-mono font-medium">(horizontal)</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => adjustGaugeStitches(-1)}
-                    className="w-10 h-10 rounded-lg bg-[#F7F1E9] hover:bg-[#EAE0D5] border border-[#D5C7B8] flex items-center justify-center font-bold text-[#4A443F] active:scale-95 transition-all select-none cursor-pointer"
-                  >
-                    <Minus className="w-4 h-4 text-[#7D6B5D]" strokeWidth={2.5} />
-                  </button>
-                  
-                  <div className="flex-1 relative">
-                    <input
-                      type="number"
-                      value={gaugeStitches}
-                      onChange={(e) => setGaugeStitches(Math.max(2, Math.min(100, parseInt(e.target.value) || 0)))}
-                      className="w-full h-10 text-center pr-8 text-sm font-bold rounded-lg bg-white border border-[#D5C7B8] text-[#4A443F] focus:outline-hidden focus:border-[#A67C52]"
-                    />
-                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-[#7D6B5D]">pts</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => adjustGaugeStitches(1)}
-                    className="w-10 h-10 rounded-lg bg-[#F7F1E9] hover:bg-[#EAE0D5] border border-[#D5C7B8] flex items-center justify-center font-bold text-[#4A443F] active:scale-95 transition-all select-none cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4 text-[#7D6B5D]" strokeWidth={2.5} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Rows Selector in 10 cm */}
-              <div className="bg-[#FDFBF7] p-3 rounded-xl border border-[#EAE0D5]">
-                <div className="flex justify-between items-center mb-1">
-                  <span className="text-xs font-bold text-[#4A443F]">
-                    ¿Cuántas <strong className="text-[#A67C52]">vueltas</strong> entran?
-                  </span>
-                  <span className="text-[10px] text-[#7D6B5D] font-mono font-medium">(vertical)</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => adjustGaugeRows(-1)}
-                    className="w-10 h-10 rounded-lg bg-[#F7F1E9] hover:bg-[#EAE0D5] border border-[#D5C7B8] flex items-center justify-center font-bold text-[#4A443F] active:scale-95 transition-all select-none cursor-pointer"
-                  >
-                    <Minus className="w-4 h-4 text-[#7D6B5D]" strokeWidth={2.5} />
-                  </button>
-                  
-                  <div className="flex-1 relative">
-                    <input
-                      type="number"
-                      value={gaugeRows}
-                      onChange={(e) => setGaugeRows(Math.max(2, Math.min(100, parseInt(e.target.value) || 0)))}
-                      className="w-full h-10 text-center pr-14 text-sm font-bold rounded-lg bg-white border border-[#D5C7B8] text-[#4A443F] focus:outline-hidden focus:border-[#A67C52]"
-                    />
-                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-[#7D6B5D]">vueltas</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => adjustGaugeRows(1)}
-                    className="w-10 h-10 rounded-lg bg-[#F7F1E9] hover:bg-[#EAE0D5] border border-[#D5C7B8] flex items-center justify-center font-bold text-[#4A443F] active:scale-95 transition-all select-none cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4 text-[#7D6B5D]" strokeWidth={2.5} />
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* SELECTION SENSITIVE SECRET OF TENSION */}
-            <div className="pt-2 border-t border-[#F2ECE4]">
-              <button
-                type="button"
-                onClick={() => { setShowTensionSecret(!showTensionSecret); playClickSound(); }}
-                className="w-full p-3 rounded-xl bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#BDAE9C] flex items-center justify-between text-left transition-all duration-300 relative overflow-hidden group select-none cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="relative flex h-2 w-2 select-none">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#A67C52] opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-[#A67C52]"></span>
-                  </span>
-                  <span className="text-xs font-bold text-[#4A443F] uppercase tracking-wider">
-                    💡 Secreto de tensión (¡Muy importante!)
-                  </span>
-                </div>
-                <span className="text-[#A67C52] font-semibold text-xs transition-colors group-hover:text-[#8D653E]">
-                  {showTensionSecret ? 'Ocultar ▲' : 'Ver secreto ▼'}
-                </span>
-              </button>
-
-              <AnimatePresence>
-                {showTensionSecret && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.2 }}
-                    className="overflow-hidden"
-                  >
-                    <div className="mt-2 p-3.5 rounded-xl bg-white border border-[#EAE0D5] text-xs text-[#7D6B5D] leading-relaxed font-semibold">
-                      ¡No te preocupes si al iniciar notas diferencias! Es sumamente común que al montar los puntos y tejer las primeras 3 o 4 hileras el ancho se sienta comprimido (ej. 12 cm), pero al tejer más vueltas, el tejido se relaje y mida más (ej. 14 cm).
+            ) : (
+              /* Estado: 1 muestra (se usa sola) o varias (selector) */
+              <div className="space-y-3">
+                {muestras.length === 1 && activeMuestra ? (
+                  <div className="rounded-2xl border border-[#A67C52] bg-[#F7F1E9] p-4 flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-[#A67C52] shrink-0" />
+                        <span className="font-serif font-bold text-base text-[#4A443F] truncate">{activeMuestra.name}</span>
+                      </div>
+                      <p className="text-sm font-semibold text-[#6B5C4F] mt-0.5">{muestraSummary(activeMuestra)}</p>
+                      {(activeMuestra.needle || activeMuestra.yarn) && (
+                        <p className="text-xs text-[#7D6B5D] mt-0.5 truncate">
+                          {[activeMuestra.needle && `Aguja ${activeMuestra.needle}`, activeMuestra.yarn].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
                     </div>
-                  </motion.div>
+                    <button
+                      type="button"
+                      onClick={() => openEditMuestra(activeMuestra)}
+                      className="shrink-0 inline-flex items-center gap-1 py-2 px-3 rounded-lg bg-white border border-[#D5C7B8] text-[#A67C52] text-xs font-bold hover:bg-[#FAF6F0] cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Editar
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {muestras.map((m) => {
+                      const isActive = m.id === activeMuestraId;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => onSelectMuestra(m.id)}
+                          className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                            isActive
+                              ? 'bg-[#F7F1E9] border-[#A67C52] ring-2 ring-[#A67C52]/20'
+                              : 'bg-white border-[#EAE0D5] hover:bg-[#FAF6F0]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-serif font-bold text-base text-[#4A443F] truncate">{m.name}</span>
+                            {isActive ? (
+                              <CheckCircle2 className="w-4 h-4 text-[#A67C52] shrink-0" />
+                            ) : (
+                              <span className="text-[11px] font-bold text-[#A67C52] shrink-0">Usar</span>
+                            )}
+                          </div>
+                          <p className="text-sm font-semibold text-[#6B5C4F] mt-0.5">{muestraSummary(m)}</p>
+                          {(m.needle || m.yarn) && (
+                            <p className="text-xs text-[#7D6B5D] mt-0.5 truncate">
+                              {[m.needle && `Aguja ${m.needle}`, m.yarn].filter(Boolean).join(' · ')}
+                            </p>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-              </AnimatePresence>
-            </div>
+
+                {/* Acciones del hub */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={openNewMuestra}
+                    className="inline-flex items-center gap-1.5 py-2 px-3.5 rounded-lg bg-white border border-[#D5C7B8] text-[#A67C52] text-xs font-bold hover:bg-[#FAF6F0] cursor-pointer transition-all"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Añadir otra muestra
+                  </button>
+                  {muestras.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowMuestrasPanel(!showMuestrasPanel)}
+                      className="inline-flex items-center gap-1.5 py-2 px-3.5 rounded-lg bg-white border border-[#D5C7B8] text-[#7D6B5D] text-xs font-bold hover:bg-[#FAF6F0] cursor-pointer transition-all"
+                    >
+                      <Layers className="w-3.5 h-3.5" /> {showMuestrasPanel ? 'Ocultar mis muestras' : 'Mis muestras'}
+                    </button>
+                  )}
+                </div>
+
+                {/* Panel de gestión de todas las muestras */}
+                <AnimatePresence>
+                  {showMuestrasPanel && muestras.length > 1 && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.2 }}
+                      className="overflow-hidden"
+                    >
+                      <div className="rounded-2xl border border-[#EAE0D5] bg-[#FDFBF7] divide-y divide-[#EAE0D5]">
+                        {muestras.map((m) => (
+                          <div key={m.id} className="p-3 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-bold text-sm text-[#4A443F] truncate">{m.name}</p>
+                              <p className="text-xs text-[#7D6B5D]">{muestraSummary(m)}</p>
+                            </div>
+                            {confirmDeleteId === m.id ? (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-xs font-semibold text-[#6B5C4F]">¿Borrar?</span>
+                                <button
+                                  type="button"
+                                  onClick={() => { onDeleteMuestra(m.id); setConfirmDeleteId(null); }}
+                                  className="py-1.5 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                                >
+                                  Sí
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="py-1.5 px-2.5 rounded-lg bg-white border border-[#D5C7B8] text-[#7D6B5D] text-xs font-bold cursor-pointer"
+                                >
+                                  No
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  aria-label={`Editar ${m.name}`}
+                                  onClick={() => openEditMuestra(m)}
+                                  className="p-2 rounded-lg bg-white border border-[#D5C7B8] text-[#A67C52] hover:bg-[#FAF6F0] cursor-pointer"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Borrar ${m.name}`}
+                                  onClick={() => setConfirmDeleteId(m.id)}
+                                  className="p-2 rounded-lg bg-white border border-[#D5C7B8] text-red-500 hover:bg-red-50 cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
+
+            {/* Secreto de tensión (consejo general) */}
+            {!muestraForm.open && muestras.length > 0 && (
+              <div className="pt-2 border-t border-[#F2ECE4]">
+                <button
+                  type="button"
+                  onClick={() => { setShowTensionSecret(!showTensionSecret); playClickSound(); }}
+                  className="w-full p-3 rounded-xl bg-[#FAF6F0] hover:bg-[#F2EAE0] border border-[#BDAE9C] flex items-center justify-between text-left transition-all duration-300 relative overflow-hidden group select-none cursor-pointer"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="relative flex h-2 w-2 select-none">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#A67C52] opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-[#A67C52]"></span>
+                    </span>
+                    <span className="text-xs font-bold text-[#4A443F] uppercase tracking-wider">
+                      💡 Secreto de tensión (¡Muy importante!)
+                    </span>
+                  </div>
+                  <span className="text-[#A67C52] font-semibold text-xs transition-colors group-hover:text-[#8D653E]">
+                    {showTensionSecret ? 'Ocultar ▲' : 'Ver secreto ▼'}
+                  </span>
+                </button>
+
+                <AnimatePresence>
+                  {showTensionSecret && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.2 }}
+                      className="overflow-hidden"
+                    >
+                      <div className="mt-2 p-3.5 rounded-xl bg-white border border-[#EAE0D5] text-xs text-[#6B5C4F] leading-relaxed font-semibold">
+                        ¡No te preocupes si al iniciar notas diferencias! Es sumamente común que al montar los puntos y tejer las primeras 3 o 4 hileras el ancho se sienta comprimido (ej. 12 cm), pero al tejer más vueltas, el tejido se relaje y mida más (ej. 14 cm).
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
 
           </div>
 
-          {/* SECTION 2: ¿Qué vas a tejer? */}
+          {activeMuestra && (
           <div className="bg-white p-4 md:p-6 rounded-[24px] shadow-[0_10px_30px_rgba(166,124,82,0.03)] border border-[#EAE0D5] space-y-4">
+            {/* SECTION 2: ¿Qué vas a tejer? */}
             <div>
               <div className="mb-1.5">
-                <span className="inline-block px-2.5 py-0.5 bg-[#EAE0D5] rounded-full text-[10px] font-bold text-[#7D6B5D]">
+                <span className="inline-block px-2.5 py-0.5 bg-[#EAE0D5] rounded-full text-[11px] font-bold text-[#7D6B5D]">
                   Paso 2: proyecto y medidas
                 </span>
               </div>
@@ -536,33 +637,16 @@ export default function StitchCalculator({ onSendToCounter }: StitchCalculatorPr
                   <span className="text-[10px] font-bold text-[#A67C52] bg-[#F7F1E9] px-2 py-0.5 rounded-md border border-[#EAE0D5] font-sans">Ancho</span>
                 </div>
                 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => adjustWidth(-2)}
-                    className="w-10 h-10 rounded-lg bg-[#F7F1E9] hover:bg-[#EAE0D5] border border-[#D5C7B8] flex items-center justify-center font-bold text-[#4A443F] active:scale-95 transition-all select-none cursor-pointer"
-                  >
-                    <Minus className="w-4 h-4 text-[#7D6B5D]" strokeWidth={2.5} />
-                  </button>
-                  
-                  <div className="flex-1 relative">
-                    <input
-                      type="number"
-                      value={targetWidth}
-                      onChange={(e) => setTargetWidth(Math.max(1, parseInt(e.target.value) || 0))}
-                      className="w-full h-10 text-center text-sm font-bold rounded-lg bg-white border border-[#D5C7B8] text-[#4A443F] focus:outline-hidden focus:border-[#A67C52]"
-                    />
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-[#7D6B5D] font-mono">cm</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => adjustWidth(2)}
-                    className="w-10 h-10 rounded-lg bg-[#F7F1E9] hover:bg-[#EAE0D5] border border-[#D5C7B8] flex items-center justify-center font-bold text-[#4A443F] active:scale-95 transition-all select-none cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4 text-[#7D6B5D]" strokeWidth={2.5} />
-                  </button>
-                </div>
+                <NumberField
+                  value={targetWidth}
+                  onChange={setTargetWidth}
+                  min={1}
+                  max={400}
+                  step={2}
+                  suffix="cm"
+                  ariaLabel="ancho deseado en centímetros"
+                  onStep={playClickSound}
+                />
               </div>
 
               {/* Desired Height/Length (Alto/Largo) */}
@@ -574,33 +658,16 @@ export default function StitchCalculator({ onSendToCounter }: StitchCalculatorPr
                   <span className="text-[10px] font-bold text-[#A67C52] bg-[#F7F1E9] px-2 py-0.5 rounded-md border border-[#EAE0D5] font-sans">Alto</span>
                 </div>
                 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => adjustHeight(-5)}
-                    className="w-10 h-10 rounded-lg bg-[#F7F1E9] hover:bg-[#EAE0D5] border border-[#D5C7B8] flex items-center justify-center font-bold text-[#4A443F] active:scale-95 transition-all select-none cursor-pointer"
-                  >
-                    <Minus className="w-4 h-4 text-[#7D6B5D]" strokeWidth={2.5} />
-                  </button>
-                  
-                  <div className="flex-1 relative">
-                    <input
-                      type="number"
-                      value={targetHeight}
-                      onChange={(e) => setTargetHeight(Math.max(1, parseInt(e.target.value) || 0))}
-                      className="w-full h-10 text-center text-sm font-bold rounded-lg bg-white border border-[#D5C7B8] text-[#4A443F] focus:outline-hidden focus:border-[#A67C52]"
-                    />
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-[#7D6B5D] font-mono">cm</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => adjustHeight(5)}
-                    className="w-10 h-10 rounded-lg bg-[#F7F1E9] hover:bg-[#EAE0D5] border border-[#D5C7B8] flex items-center justify-center font-bold text-[#4A443F] active:scale-95 transition-all select-none cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4 text-[#7D6B5D]" strokeWidth={2.5} />
-                  </button>
-                </div>
+                <NumberField
+                  value={targetHeight}
+                  onChange={setTargetHeight}
+                  min={1}
+                  max={1000}
+                  step={5}
+                  suffix="cm"
+                  ariaLabel="alto deseado en centímetros"
+                  onStep={playClickSound}
+                />
               </div>
 
             </div>
@@ -616,12 +683,13 @@ export default function StitchCalculator({ onSendToCounter }: StitchCalculatorPr
                 <span>📐 Ver cálculo</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
-              <p className="text-[10px] text-[#7D6B5D] text-center italic leading-tight">
+              <p className="text-xs text-[#7D6B5D] text-center italic leading-tight">
                 Proceder al panel para ver el plano de diseño y guías interactivas para tu "{projectTitle || 'Tejido del Alma'}".
               </p>
             </div>
 
           </div>
+          )}
         </div>
 
       </div>
